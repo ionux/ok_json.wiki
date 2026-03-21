@@ -8,7 +8,9 @@ Core files:
 
 - Public API and types: `include/ok_json.h`
 - Implementation: `src/ok_json.c`
-- Tests: `test/ok_json_tests.c`, `test/ok_json_test_runner.c`
+- Tests: `test/ok_json_tests.c`
+- Fuzzer: `test/fuzz_target.c`
+- Compliance harness: `test/compliance_harness.c`
 - Build/test automation: `Makefile`, `.github/workflows/ci.yml`
 
 ## Core capabilities
@@ -22,6 +24,7 @@ Core files:
   - `okj_get_array` / `okj_get_array_raw`
   - `okj_get_object` / `okj_get_object_raw`
   - `okj_get_token`
+- Copy parsed string values into null-terminated buffers via `okj_copy_string`.
 - Count objects, arrays, and total tokens with helper functions.
 
 ## Parser model at a glance
@@ -38,11 +41,12 @@ Because tokens point into input memory, **the input buffer must remain valid for
 
 The parser intentionally relies on fixed limits for deterministic memory usage:
 
-- `OKJ_MAX_TOKENS`
-- `OKJ_MAX_STRING_LEN`
-- `OKJ_MAX_ARRAY_SIZE`
-- `OKJ_MAX_OBJECT_SIZE`
-- `OKJ_MAX_JSON_LEN`
+- `OKJ_MAX_TOKENS` (128) — maximum number of tokens
+- `OKJ_MAX_DEPTH` (16) — maximum container nesting depth
+- `OKJ_MAX_STRING_LEN` (64) — maximum key/string byte length
+- `OKJ_MAX_ARRAY_SIZE` (64) — maximum array elements (non-raw getter)
+- `OKJ_MAX_OBJECT_SIZE` (32) — maximum object members (non-raw getter)
+- `OKJ_MAX_JSON_LEN` (4096) — maximum input length in bytes
 
 These controls are documented in the header and enforced by parsing/getter behavior.
 
@@ -60,10 +64,15 @@ Example (simplified):
 OkJsonParser parser;
 char json[] = "{\"temp\":42,\"ok\":true}";
 
-okj_init(&parser, json);
+okj_init(&parser, json, (uint16_t)(sizeof(json) - 1U));
 if (okj_parse(&parser) == OKJ_SUCCESS) {
-    OkJsonNumber *temp = okj_get_number(&parser, "temp");
-    OkJsonBoolean *ok = okj_get_boolean(&parser, "ok");
-    /* Use temp->start/temp->length and ok->start/ok->length */
+    OkJsonNumber  temp;
+    OkJsonBoolean ok;
+    if (okj_get_number (&parser, "temp", 4U, &temp) == OKJ_SUCCESS) {
+        /* Use temp.start / temp.length */
+    }
+    if (okj_get_boolean(&parser, "ok",   2U, &ok)   == OKJ_SUCCESS) {
+        /* Use ok.start / ok.length */
+    }
 }
 ```
